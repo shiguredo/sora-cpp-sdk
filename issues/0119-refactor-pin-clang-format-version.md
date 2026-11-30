@@ -3,7 +3,7 @@
 - Created: 2026-11-20
 - Completed: {YYYY-MM-DD}
 - Branch: feature/refactor-pin-clang-format-version
-- Polished: {YYYY-MM-DD}
+- Polished: 2026-12-01
 
 ## 目的
 
@@ -39,7 +39,7 @@ momo は 2026-11-17 の `3aff06cd` (issue 0084) で同じ問題に対処して�
 
 `.github/workflows/formatter.yml` は `DEPS` の `APT_INSTALL_LLVM_VERSION` (現在 22) を読み、`llvm.sh` で LLVM 22 を入れて `clang-format-22` を `apt install` する。その後 `python3 run.py format` を実行し、`git diff --exit-code` で差分があれば失敗させる。
 
-つまり CI は常に LLVM 22 の `clang-format` を使うが、prek のフックは開発者の PATH に依存する。
+つまり CI は `clang-format-22` を入れて `python3 run.py format` を実行するため、`_find_clang_binary()` は 22 を選ぶ (22 より新しい番号の `clang-format-<n>` が PATH に無い限り)。prek のフックは開発者の PATH に依存する。
 
 ### バージョン差で整形結果が変わることの実測
 
@@ -85,10 +85,10 @@ open / closed / pending の issue、`CHANGES.md`、直近のコミット履歴�
   - `entry = "clang-format --dry-run --Werror"` にして、ファイルを書き換えず、整形されていないファイルがあるとコミットを失敗させる
   - `pass_filenames` を既定 (真) にし、変更されたファイルだけを検査する。全ファイルを検査したい場合は `prek run --all-files` を使う
 - 固定するバージョンは CI が使う LLVM のバージョン (`DEPS` の `APT_INSTALL_LLVM_VERSION`、現在 22) に合わせる
-  - 22 系の PyPI パッケージ (`clang-format==22.x`) が利用できるか、`additional_dependencies` でインストールできるかを実装時に確認する。利用できない場合は、momo と同じく 20 系で固定し、`DEPS` の `APT_INSTALL_LLVM_VERSION` を 20 に下げるか、CI とフックのどちらを正とするかを決めて PR 本文に理由を残す
+  - 22 系の PyPI パッケージ (`clang-format==22.1.8`) が存在し、`additional_dependencies` でインストールできることを確認済みである。実装時にも `prek` で導入できることを確認する。何らかの理由で 22 系を利用できない場合は、momo と同じく 20 系で固定し、`DEPS` の `APT_INSTALL_LLVM_VERSION` を 20 に下げるか、CI とフックのどちらを正とするかを決めて PR 本文に理由を残す
 - 対象を `types_or = ["c", "c++", "objective-c", "objective-c++"]` にする
   - momo は `["c", "c++", "objective-c"]` だが、本リポジトリには `test/ios/hello/` の `.m` (Objective-C) と `src/mac/*.mm`、`test/ios/hello/*.mm` (Objective-C++) があり、`run.py format` の `_format()` も `.m` と `.mm` を対象にしている。現行フックの型指定を維持する
-  - 現在の `run.py format` の対象は glob パターンで列挙しており、`types_or` は使われていない。フックで変更ファイルを受け取る方式に変えると、`third_party/` などの除外は `prek.toml` の `exclude` (`^(_build/|_install/|_source/|third_party/)`) と `clang-format` の `--force-exclude` に委ねることになる。意図どおりに除外されるかを実装時に確認する
+  - 現在の `run.py format` の対象は glob パターンで列挙しており、`types_or` は使われていない。フックで変更ファイルを受け取る方式に変えると、`third_party/` などの除外は `prek.toml` の `exclude` (`^(_build/|_install/|_source/|third_party/)`) に委ねることになる。`clang-format` 自体には `--force-exclude` は無いため、`args` には追加しない。意図どおりに除外されるかを実装時に確認する
 - `python3 run.py format` と `run.py` の `_format()` は削除しない
   - CI の `.github/workflows/formatter.yml` が `python3 run.py format` を呼んでいる。フックだけを新しい方式にしても CI は従来どおり動かせる状態を保つ
 - CI の `.github/workflows/formatter.yml` は変更しない
@@ -98,10 +98,12 @@ open / closed / pending の issue、`CHANGES.md`、直近のコミット履歴�
 ## テスト戦略
 
 - 変更前の状態で、PATH 上の `clang-format` のバージョンを 18 系にすると `src/sora_client_context.cpp` が `--dry-run --Werror` で失敗し、20 系と 23 系では失敗しないことを確認する
+- 変更後、`prek validate-config prek.toml` で設定が妥当であることを確認する
 - 変更後、`prek run --all-files` を実行し、`clang-format` が Passed になることを確認する
 - 変更後、PATH 上の `clang-format` のバージョンを変えても `prek run --all-files` の `clang-format` の結果が変わらないことを確認する (フックが `additional_dependencies` の固定バージョンを使っていることの確認)
 - 整形されていない状態を意図的に作り、`prek run --all-files` の `clang-format` が失敗すること、そのときファイルが書き換わらないことを確認する (`--dry-run` の確認)
 - `python3 run.py format` が引き続き動作し、フックと同じバージョンの `clang-format` を使った場合に差分が出ないことを確認する
+- `.github/workflows/formatter.yml` は `prek.toml` だけの変更では push で起動しないため、`workflow_dispatch` で手動実行し、成功することを確認する
 - `third_party/` 配下のファイルが検査対象から除外されることを確認する
 - モックやスタブを利用していないことを確認する
 
@@ -112,7 +114,7 @@ open / closed / pending の issue、`CHANGES.md`、直近のコミット履歴�
 - PATH 上の `clang-format` のバージョンを変えても、`prek run --all-files` の `clang-format` の結果が変わらない
 - 整形されていないファイルがある場合にフックが失敗し、ファイルが書き換わらない
 - `python3 run.py format` が引き続き動作する
-- CI の `.github/workflows/formatter.yml` が成功する
+- `.github/workflows/formatter.yml` を `workflow_dispatch` で実行して成功する
 - モックやスタブを利用していない
 
 ## 解決方法
