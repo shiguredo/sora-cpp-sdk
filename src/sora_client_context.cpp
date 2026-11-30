@@ -112,8 +112,6 @@ std::shared_ptr<SoraClientContext> SoraClientContext::Create(
     dependencies.env = env_factory.Create();
   }
   dependencies.network_thread = c->network_thread_.get();
-  // worker thread には network thread を使う
-  dependencies.worker_thread = c->network_thread_.get();
   dependencies.signaling_thread = c->signaling_thread_.get();
   dependencies.event_log_factory =
       absl::make_unique<webrtc::RtcEventLogFactory>();
