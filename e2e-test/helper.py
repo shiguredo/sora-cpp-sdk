@@ -67,3 +67,36 @@ def wait_for_dtls_connected(
             break
         time.sleep(interval)
     assert False, f"DTLS 接続がタイムアウトしました (最後の状態: {last_state})"
+
+
+def wait_for_outbound_rtp_frame_size(
+    get_stats: Callable[[], list[dict[str, Any]]],
+    kind: str,
+    timeout: float,
+    interval: float,
+) -> dict[str, Any]:
+    """outbound-rtp に frameWidth / frameHeight が揃うまで get_stats() をポーリングして待つ
+
+    outbound-rtp の frameWidth / frameHeight は最初のフレームをエンコードして
+    送出した後にしか現れない。接続直後の統計には含まれないことがあるため、
+    固定時間の待機ではなく実際に値が揃うまで待つ。
+    """
+    deadline = time.time() + timeout
+    last_frame_size = "未取得"
+    while True:
+        stats = get_stats()
+        outbound_rtp = get_outbound_rtp(stats, kind)
+        if outbound_rtp is not None:
+            width = outbound_rtp.get("frameWidth")
+            height = outbound_rtp.get("frameHeight")
+            if width is not None and height is not None:
+                return outbound_rtp
+            last_frame_size = f"frameWidth={width}, frameHeight={height}"
+        # outbound-rtp 自体がまだ無い場合も frameWidth 未取得としてリトライ継続
+        if time.time() >= deadline:
+            break
+        time.sleep(interval)
+    assert False, (
+        f"outbound-rtp ({kind}) の frameWidth / frameHeight がタイムアウトしました"
+        f" (最後の状態: {last_frame_size})"
+    )

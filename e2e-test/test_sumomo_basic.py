@@ -5,7 +5,13 @@ from typing import Any
 
 import pytest
 
-from helper import get_codec, get_inbound_rtp, get_outbound_rtp, get_transport
+from helper import (
+    get_codec,
+    get_inbound_rtp,
+    get_outbound_rtp,
+    get_transport,
+    wait_for_outbound_rtp_frame_size,
+)
 from sumomo import Sumomo
 
 
@@ -234,14 +240,11 @@ def test_sumomo_resolutions(sora_settings, free_port, resolution, bitrate, width
         video_bit_rate=bitrate,
         resolution=resolution,
     ) as sumomo:
-        time.sleep(3)
-
-        stats = sumomo.get_stats()
-        assert stats is not None
-
-        # outbound-rtp を確認
-        video_outbound = get_outbound_rtp(stats, "video")
-        assert video_outbound is not None
+        # 最初のフレームがエンコードされて統計に frameWidth / frameHeight が
+        # 現れるまで待つ。固定時間の待機では遅い実行環境で間に合わないことがある。
+        video_outbound = wait_for_outbound_rtp_frame_size(
+            sumomo.get_stats, "video", timeout=30, interval=0.5
+        )
         assert video_outbound["frameWidth"] == width
         assert video_outbound["frameHeight"] == height
 
