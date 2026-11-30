@@ -5,10 +5,21 @@ from collections.abc import Callable
 from typing import Any
 
 
-def get_outbound_rtp(stats: list[dict[str, Any]], kind: str) -> dict[str, Any] | None:
-    """outbound-rtp 統計情報を取得する"""
+def get_outbound_rtp(
+    stats: list[dict[str, Any]], kind: str, rid: str | None = None
+) -> dict[str, Any] | None:
+    """outbound-rtp 統計情報を取得する
+
+    rid を指定するとサイマルキャストの該当レイヤーだけを対象にする。
+    """
     return next(
-        (stat for stat in stats if stat.get("type") == "outbound-rtp" and stat.get("kind") == kind),
+        (
+            stat
+            for stat in stats
+            if stat.get("type") == "outbound-rtp"
+            and stat.get("kind") == kind
+            and (rid is None or stat.get("rid") == rid)
+        ),
         None,
     )
 
@@ -74,18 +85,20 @@ def wait_for_outbound_rtp_frame_size(
     kind: str,
     timeout: float,
     interval: float,
+    rid: str | None = None,
 ) -> dict[str, Any]:
     """outbound-rtp に frameWidth / frameHeight が揃うまで get_stats() をポーリングして待つ
 
     outbound-rtp の frameWidth / frameHeight は最初のフレームをエンコードして
     送出した後にしか現れない。接続直後の統計には含まれないことがあるため、
     固定時間の待機ではなく実際に値が揃うまで待つ。
+    rid を指定するとサイマルキャストの該当レイヤーだけを対象にする。
     """
     deadline = time.time() + timeout
     last_frame_size = "未取得"
     while True:
         stats = get_stats()
-        outbound_rtp = get_outbound_rtp(stats, kind)
+        outbound_rtp = get_outbound_rtp(stats, kind, rid)
         if outbound_rtp is not None:
             width = outbound_rtp.get("frameWidth")
             height = outbound_rtp.get("frameHeight")
