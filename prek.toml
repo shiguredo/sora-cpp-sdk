@@ -40,7 +40,7 @@ hooks = [
 # 設定はルートの ruff.toml を読む
 [[repos]]
 repo = "https://github.com/astral-sh/ruff-pre-commit"
-rev = "v0.16.0"
+rev = "v0.17.6"
 hooks = [
   # ruff format: フォーマッタ
   { id = "ruff-format", priority = 0 },

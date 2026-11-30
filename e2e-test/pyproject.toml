@@ -8,7 +8,7 @@ dependencies = []
 [dependency-groups]
 dev = [
     # テストランナー
-    "pytest~=9.1.0",
+    "pytest~=9.2.0",
     # テスト繰り返し実行
     "pytest-repeat~=0.9.4",
     # フレーキーテストのリトライ
@@ -16,15 +16,15 @@ dev = [
     # テストタイムアウト
     "pytest-timeout~=2.4.0",
     # HTTP クライアント (Sora API 等)
-    "httpx~=0.28.1",
+    "httpx~=0.29.0",
     # .env 読み込み
     "python-dotenv~=1.2.0",
     # リンタ・フォーマッタ
-    "ruff~=0.16.0",
+    "ruff~=0.17.0",
     # 静的型チェッカ
     "ty~=0.0.63",
     # JWT (access_token 署名)
-    "pyjwt~=2.13.0",
+    "pyjwt~=2.15.0",
 ]
 
 [tool.pytest.ini_options]
