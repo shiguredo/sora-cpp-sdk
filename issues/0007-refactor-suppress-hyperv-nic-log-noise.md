@@ -5,7 +5,7 @@
 - Completed: {YYYY-MM-DD}
 - Model: Opus 4.7
 - Branch: feature/refactor-suppress-hyperv-nic-log-noise
-- Polished: 2026-09-14
+- Polished: 2026-11-30
 ## 目的
 
 Windows GitHub-hosted runner (`windows-2025`) 上での E2E テストで、libwebrtc の ICE 候補収集時に Hyper-V 仮想 NIC からの UDP send が `error 10051 (WSAENETUNREACH)` で大量に失敗するログが出力されている。実害はなく、別 NIC (`Microsoft:10.1.0.x`) 経由で TURN allocate と ICE 確立は成功しているが、ログが汚れて本物の問題との切り分けが困難になる。CI workflow の Windows E2E ジョブで該当 NIC を pytest 実行前に無効化することでログを抑制する。
@@ -23,6 +23,8 @@ Windows GitHub-hosted runner (`windows-2025`) 上での E2E テストで、libwe
 [000:918][252] (turn_port.cc:935): Port[...:Hyper-V:172.17.80.x/32:Ethernet:id=4]: Failed to send TURN message, error: 10051
 [000:918][252] (turn_port.cc:611): Port[...:Hyper-V:172.17.80.x/32:Ethernet:id=4]: Connection with server failed with error: 10051
 ```
+
+ログ抜粋の `172.17.80.x` と `10.1.0.x` は伏せ字で、実際のログには `172.17.80.1` などの具体的な IP が入る。
 
 一方、`Microsoft:10.1.0.x` interface 経由では TURN allocate に成功し、ICE 確立も完了している。
 
@@ -51,9 +53,9 @@ SDK 側で NIC フィルタ機能を新規追加するのは Priority Low の本
 
 - `.github/workflows/ci.yml` の `e2e-test` ジョブ matrix `windows_x86_64` で、テスト実行ステップ（`Run E2E tests`。`uv run pytest -v -x` を実行）より前に `vEthernet (Default Switch)` を無効化する PowerShell ステップが追加されている
 - 当該ステップは `if: ${{ matrix.platform.name == 'windows_x86_64' }}` で windows_x86_64 ジョブのみに適用される
-- 当該ステップが PR の同 windows_x86_64 ジョブで成功し、無効化対象 NIC が 1 つ以上 disable できたログ（例: `Disabling NIC: vEthernet (Default Switch) ...`）を残している
-- 同 PR の windows_x86_64 ジョブの後段 pytest ステップで `Hyper-V:172.17.80.x/32` を含む `error 10051` 行がゼロになっていることを実機ログで確認する。Hyper-V Default Switch 以外の経路で `10051` が出る場合は本 issue のスコープ外とし、別途必要なら新規 issue で扱う
-- `CHANGES.md` の `## develop` 配下、`### misc` セクションに以下の形式で `[FIX]` エントリを追記する。`### misc` セクション内では凡例順（CHANGE → ADD → UPDATE → FIX）を尊重する。挿入位置は、既存の `[FIX]` エントリがある場合はその先頭（最新）エントリの直前（`### misc` 内の各種別グループでは新しいエントリほど先頭に置く慣例に従う。例: libwebrtc のバージョン更新エントリは常に既存 `[UPDATE]` エントリの先頭に追加されている）、無い場合は `### misc` の末尾（[UPDATE] 群の後）とする。`### misc` 内既存エントリの並べ替えは本 issue のスコープ外。担当者ハンドル `@<担当者>` は PR 作成者のものに書き換える:
+- 当該ステップが PR の同 windows_x86_64 ジョブで成功し、`Disabling NIC: vEthernet (Default Switch) ...` のログと、`After` の `Get-NetAdapter` 出力で対象 NIC が `Disabled` になっているログを残している
+- 同 PR の windows_x86_64 ジョブの後段 pytest ステップが失敗した場合、その captured stderr で `Hyper-V:` と `172.17.80.` を含み、`10051` を含む行がゼロであること。`172.17.80.x` は伏せ字で、実際のログには `172.17.80.1` などの具体的な IP が入る。`172.17.80.` 以外の IP を持つ Hyper-V NIC から `10051` が出る場合は本 issue のスコープ外とし、別途必要なら新規 issue で扱う。全テストが成功した場合は pytest が sumomo の stderr を表示しないため、当該ステップの `After` の `Get-NetAdapter` 出力で対象 NIC が `Disabled` になっていることをもって確認とする
+- `CHANGES.md` の `## develop` 配下、`### misc` セクションに以下の形式で `[FIX]` エントリを追記する。`### misc` は種別ごとに整列されておらず、既存エントリの並べ替えは本 issue のスコープ外とする。新しい `[FIX]` エントリは、既存の `[FIX]` エントリ群の先頭（最新）の直前に入れる。現在の先頭は `base_renderer テストが描画前の初期状態を成功と判定して間欠的に失敗するのを修正する` なので、その直前に入れる。既存の `[FIX]` エントリが無い場合は `### misc` の末尾に入れる。担当者ハンドル `@<担当者>` は PR 作成者のものに書き換える:
 
   ```
   - [FIX] Windows E2E の Hyper-V NIC UDP send エラーログノイズを抑制する
@@ -85,7 +87,7 @@ SDK 側で NIC フィルタ機能を新規追加するのは Priority Low の本
           Get-NetAdapter | Format-Table Name, InterfaceDescription, Status
 ```
 
-実装後、PR の Actions 上で当該ステップが緑になり、`Before` / `After` のログで無効化対象が確かに disable されたことを確認したうえで、後続の pytest ステップで `Hyper-V:172.17.80.x/32` を含む `error 10051` 行がゼロになったことを実機ログで確認する。
+実装後、PR の Actions 上で当該ステップが緑になり、`Before` / `After` のログで無効化対象が確かに disable されたことを確認する。pytest が失敗した場合は captured stderr で `Hyper-V:` と `172.17.80.` を含み、`10051` を含む行がゼロであることを実機ログで確認する。全テストが成功した場合は pytest が sumomo の stderr を表示しないため、`After` の `Get-NetAdapter` 出力で `vEthernet (Default Switch)` が `Disabled` になっていることをもって確認とする。
 
 ### スコープ外
 
