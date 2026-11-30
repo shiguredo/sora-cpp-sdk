@@ -4,8 +4,8 @@
 - Created: 2026-06-11
 - Completed: {YYYY-MM-DD}
 - Model: Opus 4.7
-- Branch: feature/fix-sumomo-py-windows-exit-detection
-- Polished: 2026-09-14
+- Branch: feature/refactor-sumomo-py-windows-exit-detection
+- Polished: 2026-11-30
 ## 目的
 
 `e2e-test/sumomo.py` の `Sumomo.get_stats()` 内の 2 箇所 (冒頭のプロセス生存確認と except 節) は Windows 上で、`get_stats()` 呼び出し時にプロセスが既に終了していると exit code に関係なく `RuntimeError("sumomo.exe has crashed ...")` を投げる。Sora 側からの WS 切断 (`wscode=4490`) や WS の graceful close で sumomo が正常終了するケース (exit code 0) でも "has crashed" と表示されてしまい、本物のクラッシュ (segfault や abort) との切り分けが困難になっている。exit code に応じて表現を分岐し、`Sumomo.__enter__` の Windows 早期終了チェックで既に使われている `exited unexpectedly with code N` の語彙と統一する。
@@ -54,10 +54,10 @@ except 節も同じ分岐ルールで書き換え、元例外を `raise ... from
 
 - `Sumomo.get_stats()` の冒頭の事前チェックと except 節の `RuntimeError` メッセージが `returncode` で分岐され、`returncode == 0` のとき "crashed" の語を含まない
 - except 節では元例外を `raise ... from e` でチェーンしている（`\nOriginal error: {e}` の手動埋め込みは削除する）
-- `uv run --directory=e2e-test ruff check sumomo.py` が緑である（`ty` は本 issue で新規導入しない、ruff のみで型表現以外の構文確認は足りる）
-- `grep -cE "has crashed|crashed while" e2e-test/sumomo.py` の結果が `returncode != 0` の分岐内のみに出現し、exit code 0 の分岐には "crashed" が含まれていないことを目視確認する
+- `uv run --directory=e2e-test ruff check sumomo.py` で、本 issue の変更前後を比較して新しい指摘が増えていないこと。2026-11-30 時点の `develop` (`0d312f0d`) では既存の 11 件 (PLW1510 1 件、BLE001 4 件、S110 3 件、E722 1 件、SIM102 2 件) が出ており、これらの解消は 0118 のスコープとする。`ruff format --check sumomo.py` の既存差分 (`get_sumomo_executable_path()` の `sumomo_path` の行) も 0118 のスコープであり、本 issue では変更しない（`ty` は本 issue で新規導入しない、ruff のみで型表現以外の構文確認は足りる）
+- `grep -nE "has crashed|crashed while" e2e-test/sumomo.py` の全ヒットが `returncode != 0` の分岐内にあり、exit code 0 の分岐には "crashed" が含まれていないことを目視確認する
 - 本 issue の効果検証は schedule CI のフレーキー再発時にしか実機で観測できない（exit code 0 経路は意図的に再現困難）。PR マージ前は上の lint と grep の静的確認に絞り、実機検証は次回フレーキー再発時に「has crashed (exit code: 0)」が出ていないことを確認する
-- `CHANGES.md` の `## develop` 配下、`### misc` セクションに以下の形式で `[FIX]` エントリを追記する。`### misc` セクション内では凡例順（CHANGE → ADD → UPDATE → FIX）を尊重し、既存の `[FIX]` エントリがあれば先頭の `[FIX]` の直後、無ければ末尾（最後の `[UPDATE]` の直後）に挿入する（現状 `### misc` に `[FIX]` エントリは存在しない）。`### misc` 内既存エントリの並べ替えは本 issue のスコープ外。担当者ハンドル `@<担当者>` は PR 作成者のものに書き換える:
+- `CHANGES.md` の `## develop` 配下、`### misc` セクションに以下の形式で `[FIX]` エントリを追記する。`### misc` には既に `[UPDATE]` と `[FIX]` のエントリが混在しており、凡例順にはなっていない。既存エントリの並べ替えは本 issue のスコープ外とし、新しいエントリは `### misc` の見出し直後の先頭に置く（直近の `c31b63c8` / `f6d596a0` も見出し直後に追記している）。担当者ハンドル `@<担当者>` は PR 作成者のものに書き換える:
 
   ```
   - [FIX] e2e-test/sumomo.py の Windows 用 crashed 判定を改善する
@@ -68,6 +68,8 @@ except 節も同じ分岐ルールで書き換え、元例外を `raise ... from
 
 ## 解決方法
 
+0118 が先にマージされて `Sumomo.get_stats()` の `if` が `and` で 1 行に結合されている場合は、条件部分はそのままにし、`returncode` による分岐だけを追加する。
+
 `Sumomo.get_stats()` の冒頭 (`# Windows の場合、プロセスが生きているか確認` ブロック) を以下に差し替える:
 
 ```python
@@ -77,8 +79,8 @@ if self.process and platform.system().lower() == "windows":
         returncode = self.process.returncode
         if returncode == 0:
             raise RuntimeError(
-                f"sumomo.exe exited unexpectedly with code 0 "
-                f"(likely Sora WS close or network issue; check sumomo logs for wscode)"
+                f"sumomo.exe exited unexpectedly with code {returncode} "
+                "(likely Sora WS close or network issue; check sumomo logs for wscode)"
             )
         raise RuntimeError(f"sumomo.exe has crashed (exit code: {returncode})")
 ```
@@ -93,8 +95,8 @@ except Exception as e:
             returncode = self.process.returncode
             if returncode == 0:
                 raise RuntimeError(
-                    f"sumomo.exe exited unexpectedly with code 0 while getting stats "
-                    f"(likely Sora WS close or network issue; check sumomo logs for wscode)"
+                    f"sumomo.exe exited unexpectedly with code {returncode} while getting stats "
+                    "(likely Sora WS close or network issue; check sumomo logs for wscode)"
                 ) from e
             raise RuntimeError(
                 f"sumomo.exe has crashed while getting stats (exit code: {returncode})"
