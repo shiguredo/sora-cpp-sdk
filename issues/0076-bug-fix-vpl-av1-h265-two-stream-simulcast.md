@@ -3,7 +3,7 @@
 - Created: 2026-09-11
 - Completed: YYYY-MM-DD
 - Branch: feature/fix-vpl-av1-h265-two-stream-simulcast
-- Polished: 2026-09-13
+- Polished: 2026-11-30
 - Reporter: @torikizi
 
 ## 目的
@@ -64,21 +64,24 @@ sendonly = SoraClient(
 
 ## 設計方針
 
-原因は未特定であり、まず Intel VPL のエンコーダー実装を調査して、ストリーム数が 2 本以下の構成で何が起きているかを特定する。対象は `src/hwenc_vpl/vpl_video_encoder.cpp` の `VplVideoEncoderImpl` とし、`SimulcastEncoderAdapter` からレイヤーごとに渡される `webrtc::VideoCodec` をもとに `mfxVideoParam` を組み立てる初期化処理を中心に確認する。なお、`VplVideoEncoderImpl::InitEncode` は旧シグネチャ (`VideoCodec` のみを受け取る) を実装しており、`VideoEncoder::Settings` はこの初期化パスでは使われない。
+関連する `issues/0085-bug-fix-simulcast-request-rtp-stream.md` の調査では、この事象は Intel VPL が扱える最小解像度 (128 x 96) を下回るサイマルキャストのレイヤーが生成され、そのレイヤーの初期化に失敗することが原因と報告されている。640 x 360 / ビットレート 700 の 2 本ストリーム構成では、libwebrtc の `GetStreamResolutions` が Sora の offer の `scaleResolutionDownBy` (4.0, 2.0, 1.0) と 640 x 360 に対する `LimitSimulcastLayerCount` の上限 2 本から、最下位レイヤーを 160 x 90、次のレイヤーを 320 x 180 に決める。`AlignedEncoderAdapter` が 16 の倍数へ切り捨てるため、実際のレイヤーは 160 x 80 / 320 x 176 となり、最下位レイヤーの `CropH` は 96 を下回る。まずこの原因を実機で確認し、H.265 でも同じ原因かを切り分ける。
+
+対象は `src/hwenc_vpl/vpl_video_encoder.cpp` の `VplVideoEncoderImpl` とし、`SimulcastEncoderAdapter` からレイヤーごとに渡される `webrtc::VideoCodec` をもとに `mfxVideoParam` を組み立てる初期化処理を中心に確認する。なお、`VplVideoEncoderImpl::InitEncode` は旧シグネチャ (`VideoCodec` のみを受け取る) を実装しており、`VideoEncoder::Settings` はこの初期化パスでは使われない。
 
 見るべき観点は次のとおりである。
 
-- 解像度 (640 x 360) とビットレート (700) から決まる `mfxVideoParam` の `mfx.FrameInfo` (Width / Height / CropW / CropH) とレート制御 (`mfx.RateControlMethod` など) が 2 本ストリーム時に不正または非対応の値になっていないか
+- 入力解像度 640 x 360 / ビットレート 700 の 2 本ストリーム構成で、レイヤーごとの `webrtc::VideoCodec` の解像度 (最下位レイヤーは 160 x 90、アラインメント後は 160 x 80) から決まる `mfxVideoParam` の `mfx.FrameInfo` (Width / Height / CropW / CropH) とレート制御 (`mfx.RateControlMethod` など) が VPL の下限 128 x 96 を満たすか確認する
 - 関連する issue である `issues/pending/0100-bug-fix-vpl-av1-small-resolution.md` では、Intel VPL が扱える最小解像度が 128 x 96 であることが調査で判明している。サイマルキャストで生成されるレイヤーの解像度がこの下限を下回っていないかも確認する
 - H.265 と AV1 で共通の原因か、AV1 の `svc_controller_` (`webrtc::ScalableVideoController`) に起因する個別の原因かを切り分ける
 - VPL が解像度・ビットレートの組み合わせを拒否した場合に `InitVpl()` がエラーをどう扱い、どこで送信が止まるか
 - 受信側で映像が出ないことから、エンコード自体が失敗しているのか、RTP 送出が止まっているのかを統計 (`outbound-rtp`) で切り分ける
 
-特定できた原因に対して、VPL のパラメーター調整または該当構成の検出と回避で修正する。
+原因が最小解像度の下限を下回るレイヤー生成である場合、`issues/pending/0100-bug-fix-vpl-av1-small-resolution.md` の設計判断 (最小サイズへの補正 / 該当レイヤーのスキップ / エラー扱い) と整合する形で修正する。VPL の `Queries()` の再試行で解消できる場合は、そのパラメーター調整も検討する。1 本ストリームで最小解像度を下回るケースは 0100 と合わせて確認する。
 
 ## 完了条件
 
 - Intel VPL の H.265 / AV1 サイマルキャストで、ストリーム数が 2 本以下になる解像度とビットレートを指定しても映像が送信されること
+- Intel VPL の E2E テスト `test_sumomo_intel_vpl.py` に 2 本ストリームになるケース (例: 640 x 360 / ビットレート 700 の H.265 / AV1) を追加し、有効な rid (r0 / r1) の `packetsSent` / `framesEncoded` が 0 より大きいこと、または Python SDK の E2E テストでコメントアウトされている 2 本ストリームのケースを有効化して通ることを確認する
 - ストリーム数が 3 本の既存挙動に回帰がないこと (Intel VPL の E2E テスト `test_sumomo_intel_vpl.py` の `test_simulcast` が通ること)
-- `doc/known_issues.md` から Intel VPL の AV1 / H.265 に関する既知の問題の記載を削除できること
+- `doc/known_issues.md` の Intel VPL の AV1 / H.265 に関する既知の問題の記載を、修正後の挙動に合わせて削除または更新すること
 - `CHANGES.md` の `## develop` セクションの `[FIX]` に修正エントリを追記すること
