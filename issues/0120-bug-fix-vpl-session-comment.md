@@ -3,7 +3,7 @@
 - Created: 2026-12-01
 - Completed: {YYYY-MM-DD}
 - Branch: feature/fix-vpl-session-comment
-- Polished: {YYYY-MM-DD}
+- Polished: 2026-12-01
 
 ## 目的
 
@@ -19,9 +19,10 @@
 ## 設計方針
 
 - `include/sora/sora_video_codec_factory.h` の `capability_config` のコメントから `vpl_session` への言及を削除し、Intel VPL は `capability_config` の設定が不要であることを示す
-- NVIDIA Video Codec / AMD AMF / Cisco OpenH264 のコンテキスト設定に関する記述は変えない
+- `capability_config` のコメントのうち、`VideoCodecCapability` を生成するために必要なエンコーダ/デコーダのコンテキストに関する記述は変えない
 
 ## 完了条件
 
-- `include/sora/sora_video_codec_factory.h` のコメントが `VideoCodecCapabilityConfig` の現行のフィールドと一致していること
+- `include/sora/sora_video_codec_factory.h` のコメントが `VideoCodecCapabilityConfig` に存在しないフィールドを参照していないこと
+- `include/sora/sora_video_codec_factory.h` のコメントに Intel VPL は `capability_config` の設定が不要である旨が書かれていること
 - `include/sora/sora_video_codec_factory.h` のコメントに `vpl_session` への言及が残っていないこと
