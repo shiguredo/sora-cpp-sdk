@@ -3,7 +3,7 @@
 - Created: 2026-09-10
 - Completed: YYYY-MM-DD
 - Branch: feature/add-hardware-mute
-- Polished: 2026-09-15
+- Polished: 2026-11-30
 
 ## 目的
 
@@ -32,8 +32,10 @@ Sora C++ SDK を利用するアプリで、接続を維持したままカメラ�
 - ADM は `SoraClientContext::Create` が内部で生成して `PeerConnectionFactory` に渡す。`SoraClientContextConfig::use_audio_device` が選べるのは、実デバイスを使うかダミー ADM (`webrtc::AudioDeviceModule::kDummyAudio`) を使うかのどちらかだけで、`false` にするとマイク音声そのものが使えなくなる。接続後のデバイス解放/再取得の切り替えはできない
 - 接続中に録音を停止してデバイスを解放し、再開する API を C++ SDK は提供していない。`SoraClientContextConfig::configure_dependencies` で ADM を取得すれば `StartRecording` / `StopRecording` を直接呼べるが、録音の停止/再開がデバイスの解放/再取得として機能する保証は無い
 - 現行の libwebrtc の C++ `webrtc::AudioDeviceModule` には `StartRecording` / `StopRecording` はあるが、pause / resume に相当する API は無い
-- Sora iOS SDK / Sora Android SDK のハードウェアミュートは、webrtc-build のパッチで追加された `RTCAudioDeviceModule` (`pauseRecording` / `resumeRecording`) と `org.webrtc.audio.JavaAudioDeviceModule` (`pauseRecording` / `resumeRecording`) を利用している。どちらも upstream の webrtc には存在せず、webrtc-build 側で追加されている
-- sora-cpp-sdk の Android ADM は `webrtc::CreateJavaAudioDeviceModule` を使うネイティブ実装のため、Java 側に追加された pause / resume をそのままは利用できない
+- Sora iOS SDK は、webrtc-build の `ios_sdk` ターゲットに適用される `ios_audio_pause_resume.patch` が追加する `RTCAudioDeviceModule` の `pauseRecording` / `resumeRecording` を利用している。Sora Android SDK は、`android_sdk` ターゲットに適用される `android_audio_pause_resume.patch` が追加する `org.webrtc.audio.JavaAudioDeviceModule` の `pauseRecording` / `resumeRecording` を利用している
+- `RTCAudioDeviceModule` クラス自体は `ios_stereo_audio_output.patch` が `ios` / `ios_sdk` の両方に追加しているが、pause / resume メソッドは `ios_audio_pause_resume.patch` でのみ追加される。`org.webrtc.audio.JavaAudioDeviceModule` クラスは upstream に存在し、pause / resume メソッドが `android_audio_pause_resume.patch` で追加されている
+- `ios_audio_pause_resume.patch` は Sora C++ SDK が使う `ios` ターゲットには適用されていない。`android_audio_pause_resume.patch` は現在の webrtc-build の `android` ターゲットには適用されている
+- sora-cpp-sdk の Android ADM は `webrtc::CreateJavaAudioDeviceModule` を使うネイティブ実装のため、Java 側に追加された pause / resume をそのままは利用できない。`android_audio_pause_resume.patch` が `android` ターゲットに適用されていても、C++ の `webrtc::AudioDeviceModule` インターフェースには pause / resume が公開されていない
 
 ## 設計方針
 
@@ -44,8 +46,8 @@ Sora C++ SDK を利用するアプリで、接続を維持したままカメラ�
   - `CreateCameraDeviceCapturer` の返り値が `webrtc::VideoTrackSourceInterface` であるため、具体型を保持する方法を整理する
 - 音声
   - `webrtc::AudioDeviceModule` を SDK から制御する API を設ける
-  - iOS は webrtc-build のパッチ (`ios_audio_pause_resume.patch`) が追加する `RTCAudioDeviceModule` の `pauseRecording` / `resumeRecording` と、同じパッチで C++ 側の `webrtc::ios_adm::AudioDeviceModuleIOS` に追加された `PauseRecording` / `ResumeRecording` のどちらを使うか調査する。C++ SDK の iOS ビルドは `api/audio/create_audio_device_module.h` の `webrtc::CreateAudioDeviceModule` を使い、`AudioDeviceModuleImpl` が内部で `ios_adm::AudioDeviceIOS` を生成する。パッチは `AudioDeviceIOS` にも `PauseRecording` / `ResumeRecording` を追加しているが `AudioDeviceModuleImpl` からは透過しないため、`AudioDeviceModuleIOS` を利用するには `sdk/objc/native/api/audio_device_module.h` の `CreateAudioDeviceModule(env, bypass_voice_processing)` への切り替えが必要になる。当該ヘッダは webrtc の内部 (`sdk/objc/native/src/audio/audio_device_module_ios.h`) であり、公開方法も含めて整理する
-  - Android はネイティブ ADM の `StopRecording` / `StartRecording` でマイクを解放できるか、または `JavaAudioDeviceModule` の pause / resume を利用する方法を調査する。webrtc-build への追加パッチが必要になる可能性も含めて整理する
+  - iOS は Sora C++ SDK が使う `ios` ターゲットに `ios_audio_pause_resume.patch` が適用されていないため、まず `ios` ターゲットにも同パッチを適用するか、`AudioDeviceIOS` の `StartRecording` / `StopRecording` でデバイスを解放/再取得できるかを確認する。パッチを適用する場合、`RTCAudioDeviceModule` の `pauseRecording` / `resumeRecording` と、`webrtc::ios_adm::AudioDeviceModuleIOS` の `PauseRecording` / `ResumeRecording` のどちらを使うかを決める。C++ SDK の iOS ビルドは `api/audio/create_audio_device_module.h` の `webrtc::CreateAudioDeviceModule` を使い、`AudioDeviceModuleImpl` が内部で `ios_adm::AudioDeviceIOS` を生成する。パッチは `AudioDeviceIOS` にも `PauseRecording` / `ResumeRecording` を追加しているが `AudioDeviceModuleImpl` からは透過しないため、`AudioDeviceModuleIOS` を利用するには `sdk/objc/native/api/audio_device_module.h` の `CreateAudioDeviceModule(env, bypass_voice_processing)` への切り替えが必要になる。`sdk/objc/native/api/audio_device_module.h` は native API ヘッダ、`sdk/objc/native/src/audio/audio_device_module_ios.h` は実装ヘッダであり、公開方法も含めて整理する
+  - Android はネイティブ ADM の `StopRecording` / `StartRecording` でマイクを解放できるか、または `JavaAudioDeviceModule` の pause / resume を利用する方法を調査する。`android_audio_pause_resume.patch` は `android` ターゲットにも適用済みだが、C++ の `webrtc::AudioDeviceModule` インターフェースには pause / resume が公開されていないため、C++ 側のブリッジ (webrtc-build への追加パッチまたは SDK 側の実装) が必要になる可能性も含めて整理する
   - Windows / macOS / Ubuntu は、ADM の `StopRecording` / `StartRecording` でデバイスが解放され再開できるか確認する
 - ソフトミュートとデバイスオフの役割分担を整理する。デバイスオフ中に送信を止めるか、黒フレームや無音を送るか、ミュート解除時に黒いフレームが残らないようにする方法も含めて決める
 - 既存 API の互換性を壊さない
@@ -55,7 +57,7 @@ Sora C++ SDK を利用するアプリで、接続を維持したままカメラ�
 - audio:true / video:true のシグナリングのまま、カメラ・マイクのデバイスを掴まずに接続できる
 - 接続を維持したままカメラ・マイクをオンにでき、オフにできる。オフ時はハードウェアを解放し、カメラのランプ・マイクのインジケーターが消灯する
 - オン → オフ → オンを繰り返せる
-- Sora Unity SDK が対応する Windows / macOS / iOS / Android / Ubuntu で動作を確認する。確認できないプラットフォームがある場合は、その理由と未確認の範囲を issue に記録する
+- Sora Unity SDK が対応する Windows / macOS / iOS / Android / Ubuntu で動作を確認する。iOS の音声は `ios` ターゲットに `ios_audio_pause_resume.patch` が適用されていないため、`StopRecording` / `StartRecording` で要件を満たせるか、`ios` ターゲットへのパッチ適用が必要かを実装前に確認する。確認できないプラットフォームがある場合は、その理由と未確認の範囲を issue に記録する
 - sumomo などのサンプルで一連の操作を確認できるようにする
 - 既存の接続、ソフトミュート、デバイス切り替えに回帰がない
 - 変更履歴 (`CHANGES.md`) の `## develop` にエントリを追記する
