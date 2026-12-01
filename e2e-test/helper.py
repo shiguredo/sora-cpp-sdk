@@ -5,10 +5,21 @@ from collections.abc import Callable
 from typing import Any
 
 
-def get_outbound_rtp(stats: list[dict[str, Any]], kind: str) -> dict[str, Any] | None:
-    """outbound-rtp 統計情報を取得する"""
+def get_outbound_rtp(
+    stats: list[dict[str, Any]], kind: str, rid: str | None = None
+) -> dict[str, Any] | None:
+    """outbound-rtp 統計情報を取得する
+
+    rid を指定するとサイマルキャストの該当レイヤーだけを対象にする。
+    """
     return next(
-        (stat for stat in stats if stat.get("type") == "outbound-rtp" and stat.get("kind") == kind),
+        (
+            stat
+            for stat in stats
+            if stat.get("type") == "outbound-rtp"
+            and stat.get("kind") == kind
+            and (rid is None or stat.get("rid") == rid)
+        ),
         None,
     )
 
@@ -67,3 +78,38 @@ def wait_for_dtls_connected(
             break
         time.sleep(interval)
     assert False, f"DTLS 接続がタイムアウトしました (最後の状態: {last_state})"
+
+
+def wait_for_outbound_rtp_frame_size(
+    get_stats: Callable[[], list[dict[str, Any]]],
+    kind: str,
+    timeout: float,
+    interval: float,
+    rid: str | None = None,
+) -> dict[str, Any]:
+    """outbound-rtp に frameWidth / frameHeight が揃うまで get_stats() をポーリングして待つ
+
+    outbound-rtp の frameWidth / frameHeight は最初のフレームをエンコードして
+    送出した後にしか現れない。接続直後の統計には含まれないことがあるため、
+    固定時間の待機ではなく実際に値が揃うまで待つ。
+    rid を指定するとサイマルキャストの該当レイヤーだけを対象にする。
+    """
+    deadline = time.time() + timeout
+    last_frame_size = "未取得"
+    while True:
+        stats = get_stats()
+        outbound_rtp = get_outbound_rtp(stats, kind, rid)
+        if outbound_rtp is not None:
+            width = outbound_rtp.get("frameWidth")
+            height = outbound_rtp.get("frameHeight")
+            if width is not None and height is not None:
+                return outbound_rtp
+            last_frame_size = f"frameWidth={width}, frameHeight={height}"
+        # outbound-rtp 自体がまだ無い場合も frameWidth 未取得としてリトライ継続
+        if time.time() >= deadline:
+            break
+        time.sleep(interval)
+    assert False, (
+        f"outbound-rtp ({kind}) の frameWidth / frameHeight がタイムアウトしました"
+        f" (最後の状態: {last_frame_size})"
+    )

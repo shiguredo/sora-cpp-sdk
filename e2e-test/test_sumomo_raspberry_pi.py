@@ -8,7 +8,12 @@ import time
 
 import pytest
 
-from helper import get_codec, get_outbound_rtp, get_simulcast_outbound_rtp, get_transport
+from helper import (
+    get_codec,
+    get_simulcast_outbound_rtp,
+    get_transport,
+    wait_for_outbound_rtp_frame_size,
+)
 from sumomo import Sumomo
 
 # Raspberry Pi 環境が有効でない場合はスキップし、フレーキー対策で retry する
@@ -67,14 +72,16 @@ def test_connection_stats(sora_settings, free_port):
         assert video_codec["clockRate"] == 90000
 
         # video の outbound-rtp を確認
-        video_outbound_rtp = get_outbound_rtp(stats, "video")
-        assert video_outbound_rtp is not None
+        # frameWidth / frameHeight は最初のフレームをエンコードした後にしか
+        # 現れないため、現れるまで待ってから確認する
+        video_outbound_rtp = wait_for_outbound_rtp_frame_size(
+            s.get_stats, "video", timeout=30, interval=0.5
+        )
         assert video_outbound_rtp["packetsSent"] > 0
         assert video_outbound_rtp["bytesSent"] > 0
         assert video_outbound_rtp["framesEncoded"] > 0
-        # フレーキーで frameWidth, frameHeight が出ないことがあるのでコメントアウト
-        # assert "frameWidth" in video_outbound_rtp
-        # assert "frameHeight" in video_outbound_rtp
+        assert "frameWidth" in video_outbound_rtp
+        assert "frameHeight" in video_outbound_rtp
 
         # エンコーダー実装が V4L2M2M H264 であることを確認
         assert "encoderImplementation" in video_outbound_rtp
@@ -177,10 +184,13 @@ def test_simulcast(sora_settings, free_port):
         assert "SimulcastEncoderAdapter" in outbound_rtp_r2["encoderImplementation"]
         assert "V4L2M2M H264" in outbound_rtp_r2["encoderImplementation"]
 
-        # r2 はフレーキーで frameWidth, frameHeight が出ないことがある
-        if "frameWidth" in outbound_rtp_r2 and "frameHeight" in outbound_rtp_r2:
-            assert outbound_rtp_r2["frameWidth"] == 960
-            assert outbound_rtp_r2["frameHeight"] == 528
+        # r2 は最初のフレームのエンコードが遅れることがあるため、
+        # frameWidth / frameHeight が現れるまで待ってから確認する
+        outbound_rtp_r2 = wait_for_outbound_rtp_frame_size(
+            s.get_stats, "video", timeout=30, interval=0.5, rid="r2"
+        )
+        assert outbound_rtp_r2["frameWidth"] == 960
+        assert outbound_rtp_r2["frameHeight"] == 528
 
         # transport を確認
         transport = get_transport(stats)
