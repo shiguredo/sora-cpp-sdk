@@ -3,7 +3,7 @@
 - Created: 2026-12-04
 - Completed: {YYYY-MM-DD}
 - Branch: feature/update-m160.8195.0.0
-- Polished: {YYYY-MM-DD}
+- Polished: 2026-12-04
 
 ## 目的
 
@@ -19,12 +19,15 @@ webrtc-build が m160.8195.0.0 をリリースしたため、Sora C++ SDK が利
 
 - `DEPS` と `examples/DEPS` の `WEBRTC_BUILD_VERSION` を `m160.8195.0.0` に更新する
 - `webrtc::PeerConnectionFactoryProxy::Create()` のセカンダリスレッドには `factory->network_thread()` を渡す
+  - この置き換えは m160 でのビルドに必須なため本 issue で行う。公開ヘッダの `SoraClientContext::worker_thread()` の削除は 0104 で扱う
 - `CHANGES.md` の `## develop` に libwebrtc と Examples の更新エントリを追加する
 
 ## 完了条件
 
-- `ubuntu-26.04_x86_64` で SDK とテストがビルドできること
-- Sora サーバーを必要としないテストが成功すること
-- `examples/sumomo` がビルドできること
+- `python3 run.py build ubuntu-26.04_x86_64 --test` が成功すること (CUDA が無い環境では `--disable-cuda` を付ける)
+- `_build/ubuntu-26.04_x86_64/release/test/` 配下の `base_renderer` / `video_factory_data_race` / `video_factory_env` / `sora_client_context` / `audio_device` を直接実行して成功すること (`e2e` と `audio_adaptive_ptime` は Sora サーバーが必要なため CI で確認する)
+- `python3 examples/sumomo/run.py build ubuntu-26.04_x86_64 --local-sora-cpp-sdk-dir .` が成功すること (CUDA が無い環境では `--local-sora-cpp-sdk-args="--disable-cuda"` を付ける)
 - `CHANGES.md` の `## develop` に libwebrtc と Examples の更新エントリが追加されていること
-- GitHub Actions の CI と E2E テストが成功すること
+- GitHub Actions の build-windows / build-macos / build-ubuntu (Windows / macOS / iOS / Android / Ubuntu) と、e2e-test の GitHub-hosted ランナーのジョブが成功すること
+  - self-hosted ランナーの HWA / device / Raspberry Pi ジョブは実機依存のため対象外とする
+  - iOS / Android はビルドが通ることまでを確認し、実機での動作確認は行わない
