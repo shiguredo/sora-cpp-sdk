@@ -54,6 +54,7 @@
   - @Hexa
 - [UPDATE] libwebrtc のバージョンを m160.8195.0.0 に上げる
   - `PeerConnectionFactory::worker_thread()` が削除されたため、`PeerConnectionFactoryProxy` のセカンダリスレッドに network thread を渡す
+  - macOS と iOS では libwebrtc のアーカイブに libc++abi が含まれないため、システムの libc++abi をリンクする
   - @voluntas
 - [UPDATE] libwebrtc のバージョンを m159.8154.0.0 に上げる
   - `PeerConnectionFactoryDependencies::worker_thread` が削除されたため、network thread を worker thread として指定する処理を削除する
