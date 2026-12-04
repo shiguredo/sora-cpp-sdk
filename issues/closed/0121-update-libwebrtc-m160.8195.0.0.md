@@ -1,7 +1,7 @@
 # libwebrtc のバージョンを m160.8195.0.0 に上げる
 
 - Created: 2026-12-04
-- Completed: {YYYY-MM-DD}
+- Completed: 2026-12-04
 - Branch: feature/update-m160.8195.0.0
 - Polished: 2026-12-04
 
@@ -31,3 +31,12 @@ webrtc-build が m160.8195.0.0 をリリースしたため、Sora C++ SDK が利
 - GitHub Actions の build-windows / build-macos / build-ubuntu (Windows / macOS / iOS / Android / Ubuntu) と、e2e-test の GitHub-hosted ランナーのジョブが成功すること
   - self-hosted ランナーの HWA / device / Raspberry Pi ジョブは実機依存のため対象外とする
   - iOS / Android はビルドが通ることまでを確認し、実機での動作確認は行わない
+
+## 解決方法
+
+- `DEPS` と `examples/DEPS` の `WEBRTC_BUILD_VERSION` を `m160.8195.0.0` に更新する
+- `src/sora_peer_connection_factory.cpp` の `CreateModularPeerConnectionFactoryWithContext()` で、`webrtc::PeerConnectionFactoryProxy::Create()` のセカンダリスレッドに `factory->network_thread()` を渡すように変更する。m160 で `webrtc::PeerConnectionFactory::worker_thread()` が削除されたため
+- `CHANGES.md` の `## develop` に libwebrtc と Examples の更新エントリを追加する
+- macOS と iOS のリンクにシステムの libc++abi を追加する。Apple 向けの libwebrtc のアーカイブに libc++abi が含まれないため
+- formatter ワークフローのキャッシュを、`DEPS` と `VERSION` が一致するキーの完全一致でのみ復元するようにする。libwebrtc の libc++ 更新時に古い依存ライブラリが復元されるのを防ぐ
+- テストの追加は無い。既存の `base_renderer` / `video_factory_data_race` / `video_factory_env` / `sora_client_context` / `audio_device` が成功することを確認した

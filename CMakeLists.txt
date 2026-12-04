@@ -452,6 +452,8 @@ elseif (SORA_TARGET_OS STREQUAL "macos")
       "-framework ScreenCaptureKit"
       "-framework CoreFoundation"
       "-framework Security"
+      # Apple 向けの libwebrtc には libc++abi が含まれないため、システムの libc++abi をリンクする
+      "-lc++abi"
   )
 
 elseif (SORA_TARGET_OS STREQUAL "ios")
@@ -496,6 +498,8 @@ elseif (SORA_TARGET_OS STREQUAL "ios")
     PUBLIC
       "-framework Security"
       "-framework CoreFoundation"
+      # Apple 向けの libwebrtc には libc++abi が含まれないため、システムの libc++abi をリンクする
+      "-lc++abi"
   )
 
 elseif (SORA_TARGET_OS STREQUAL "android")

@@ -62,8 +62,10 @@ CreateModularPeerConnectionFactoryWithContext(
       return result_type(nullptr, nullptr);
     }
     auto context = factory->GetContext();
+    // PeerConnectionFactoryProxy のセカンダリスレッドは AEC dump の開始と停止に
+    // 使われ、どちらも network thread 上で実行する必要がある
     auto proxy = webrtc::PeerConnectionFactoryProxy::Create(
-        factory->signaling_thread(), factory->worker_thread(), factory);
+        factory->signaling_thread(), factory->network_thread(), factory);
     return result_type(proxy, context);
   });
   context = p.second;
