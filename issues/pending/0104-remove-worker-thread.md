@@ -2,8 +2,15 @@
 
 - Created: 2026-09-15
 - Completed: {YYYY-MM-DD}
+- Reopened: 2026-12-04
 - Branch: feature/remove-worker-thread
 - Polished: {YYYY-MM-DD}
+
+## Reopen 理由
+
+- webrtc-build が `PeerConnectionFactoryDependencies::worker_thread` と `PeerConnectionFactoryInterface::worker_thread()` の削除系 CL を含む m160.8195.0.0 をリリースした
+- 専用 worker thread の生成をやめて network thread を使う対応 (方針1) は完了しており、`src/sora_client_context.cpp` に専用 worker thread の生成は残っていない
+- `include/sora/sora_client_context.h` の `SoraClientContext::worker_thread()` が network thread を返すだけの後方互換用アクセサとして残っているため、これを削除する作業を進める
 
 ## 目的
 
