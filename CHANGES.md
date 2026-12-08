@@ -52,6 +52,12 @@
   - libcamera の soname が `libcamera.so.0.7` から `libcamera.so.0.8` に変わるため、`libcamerac.so` を利用する Raspberry Pi のアプリケーションは libcamera 0.8 系 (`libcamera0.8`) が入った端末で動かす必要がある
   - sysroot は設定を変えない限り再利用されるため、`python3 run.py build raspberry-pi-os_armv8 --rootfs-fetch-force` で sysroot を作り直す必要がある
   - @Hexa
+- [UPDATE] libwebrtc のバージョンを m160.8195.0.1 に上げる
+  - `PeerConnectionFactory::worker_thread()` が削除されたため、`PeerConnectionFactoryProxy` のセカンダリスレッドに network thread を渡す
+  - macOS と iOS では libwebrtc のアーカイブに libc++abi が含まれないため、システムの libc++abi をリンクする
+  - Apple Video Toolbox の H.265 エンコーダーがエンコード結果バッファを所有しない問題を修正する
+  - m160 からパケット化がエンコード完了コールバックの返却後に network thread 上で実行されるため、コールバックが返った後もバッファを参照できる必要がある
+  - @voluntas
 - [UPDATE] libwebrtc のバージョンを m159.8154.0.0 に上げる
   - `PeerConnectionFactoryDependencies::worker_thread` が削除されたため、network thread を worker thread として指定する処理を削除する
   - @voluntas
@@ -112,6 +118,8 @@
   - `TrackFixture` が `webrtc::VideoTrack` を signaling スレッド以外で作成していたため、`RTC_DCHECK_RUN_ON(&signaling_thread_)` で失敗していた
   - `VideoTrackProxy` で包んだトラックを `BaseRenderer` に渡し、Sink の追加・削除とトラックの破棄を proxy に振り分けさせる
   - @melpon
+- [UPDATE] Examples の WEBRTC_BUILD_VERSION を m160.8195.0.1 にあげる
+  - @voluntas
 - [UPDATE] Examples の WEBRTC_BUILD_VERSION を m159.8154.0.0 にあげる
   - @voluntas
 - [UPDATE] Examples の WEBRTC_BUILD_VERSION を m157.8103.0.0 にあげる
