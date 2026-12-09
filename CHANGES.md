@@ -48,6 +48,8 @@
   - JSON-RPC 2.0 のリクエストを `rpc` ラベルで送信する。`id` と `params` は省略でき、`params` に Object でも Array でもない値を指定した場合は送信しない
   - レスポンスは `SoraSignalingObserver::OnRpc()` に通知される
   - @melpon
+- [UPDATE] OpenH264 のバージョンを v2.7.0 に上げる
+  - @voluntas
 - [UPDATE] AMD AMF のバージョンを v1.5.3 に上げる
   - @voluntas
 - [UPDATE] Catch2 のバージョンを v3.16.1 に上げる
