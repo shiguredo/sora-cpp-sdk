@@ -48,6 +48,8 @@
   - JSON-RPC 2.0 のリクエストを `rpc` ラベルで送信する。`id` と `params` は省略でき、`params` に Object でも Array でもない値を指定した場合は送信しない
   - レスポンスは `SoraSignalingObserver::OnRpc()` に通知される
   - @melpon
+- [UPDATE] Boost のバージョンを 1.93.0 に上げる
+  - @voluntas
 - [UPDATE] cmake のバージョンを 4.5.1 に上げる
   - @voluntas
 - [UPDATE] Blend2D のバージョンを 0.21.2 に上げる
@@ -116,6 +118,8 @@
 
 ### misc
 
+- [UPDATE] Examples の Boost のバージョンを 1.93.0 に上げる
+  - @voluntas
 - [UPDATE] Examples の cmake のバージョンを 4.5.1 に上げる
   - @voluntas
 - [UPDATE] テストとサンプルのログ初期化を deprecated な `webrtc::LogMessage::LogThreads()` から `webrtc::InitializeLogging()` に移行する
