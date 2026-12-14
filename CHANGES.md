@@ -48,6 +48,8 @@
   - JSON-RPC 2.0 のリクエストを `rpc` ラベルで送信する。`id` と `params` は省略でき、`params` に Object でも Array でもない値を指定した場合は送信しない
   - レスポンスは `SoraSignalingObserver::OnRpc()` に通知される
   - @melpon
+- [UPDATE] cmake のバージョンを 4.5.1 に上げる
+  - @voluntas
 - [UPDATE] Blend2D のバージョンを 0.21.2 に上げる
   - @voluntas
 - [UPDATE] OpenH264 のバージョンを v2.7.0 に上げる
@@ -114,6 +116,8 @@
 
 ### misc
 
+- [UPDATE] Examples の cmake のバージョンを 4.5.1 に上げる
+  - @voluntas
 - [UPDATE] テストとサンプルのログ初期化を deprecated な `webrtc::LogMessage::LogThreads()` から `webrtc::InitializeLogging()` に移行する
   - `webrtc::LoggingConfig` でログレベル・タイムスタンプ・スレッド名をまとめて設定し、ログの出力内容は変えない
   - hello は設定ファイルの `log_level` を反映してから初期化するよう、初期化の位置を設定ファイルの読み込み後に移す
