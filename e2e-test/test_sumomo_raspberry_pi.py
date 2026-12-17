@@ -115,6 +115,9 @@ def test_simulcast(sora_settings, free_port):
         use_libcamera=True,
         initial_wait=10,
     ) as s:
+        # 入力バッファが枯渇すると初期の数フレームだけが送られ、累計値は正のまま残る。
+        # 同じ接続で待機前後の r2 の統計を比較し、エンコードと送信の継続を確認する。
+        initial_r2 = get_simulcast_outbound_rtp(s.get_stats(), "video").get("r2", {})
         time.sleep(10)
 
         stats = s.get_stats()
@@ -175,9 +178,9 @@ def test_simulcast(sora_settings, free_port):
 
         # r2 (高解像度) の検証
         assert outbound_rtp_r2["rid"] == "r2"
-        assert outbound_rtp_r2["packetsSent"] > 0
+        assert outbound_rtp_r2["packetsSent"] > initial_r2.get("packetsSent", 0)
         assert outbound_rtp_r2["bytesSent"] > 0
-        assert outbound_rtp_r2["framesEncoded"] > 0
+        assert outbound_rtp_r2["framesEncoded"] > initial_r2.get("framesEncoded", 0)
 
         # encoder implementation を確認
         assert "encoderImplementation" in outbound_rtp_r2

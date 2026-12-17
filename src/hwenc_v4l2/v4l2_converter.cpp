@@ -2,6 +2,8 @@
 
 #include <unistd.h>
 
+#include <optional>
+
 // Linux
 #include <fcntl.h>
 #include <sys/ioctl.h>
@@ -77,7 +79,8 @@ int V4L2H264EncodeConverter::Init(int src_memory,
                                   int src_height,
                                   int src_stride) {
   const char device_name[] = "/dev/video11";
-  fd_ = open(device_name, O_RDWR, 0);
+  const int flags = src_memory == V4L2_MEMORY_MMAP ? O_NONBLOCK : 0;
+  fd_ = open(device_name, O_RDWR | flags, 0);
   if (fd_ < 0) {
     RTC_LOG(LS_ERROR) << __func__
                       << "  Failed to create v4l2 encoder: error=" << errno;
@@ -195,8 +198,15 @@ int V4L2H264EncodeConverter::Encode(
       return WEBRTC_VIDEO_CODEC_ERROR;
     }
 
+    // MMAP では入力をコピーするので、結果を待たずに OUTPUT を再利用できる。
+    // DMABUF はコールバックが入力元のバッファを保持している。
+    std::optional<V4L2Runner::IndependentOutput> independent_output;
+    if (src_buffers_.memory() == V4L2_MEMORY_MMAP) {
+      independent_output = V4L2Runner::IndependentOutput{dst_buffers_.count()};
+    }
     runner_ = V4L2Runner::Create("H264Encoder", fd_, src_buffers_.count(),
-                                 src_buffers_.memory(), V4L2_MEMORY_MMAP);
+                                 src_buffers_.memory(), V4L2_MEMORY_MMAP,
+                                 nullptr, independent_output);
   }
 
   std::optional<int> index = runner_->PopAvailableBufferIndex();
