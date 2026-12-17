@@ -5,11 +5,13 @@ Raspberry Pi の V4L2 M2M を使用した H264 のテスト
 
 import os
 import time
+from typing import Any
 
 import pytest
 
 from helper import (
     get_codec,
+    get_outbound_rtp,
     get_simulcast_outbound_rtp,
     get_transport,
     wait_for_outbound_rtp_frame_size,
@@ -24,6 +26,54 @@ pytestmark = [
     ),
     pytest.mark.flaky(retries=2, delay=5),
 ]
+
+
+def _check_video_progress(s: Sumomo, rids: tuple[str | None, ...]) -> list[dict[str, Any]]:
+    """同一の送信ストリームで、最初の送信後もエンコードと送信が続くことを確認する。"""
+    # 入力バッファが枯渇しても、停止前に送信した分の累計値は正のまま残る。
+    # 起動直後は一部の層がまだないため、未取得の統計を 0 として比較しない。
+    deadline = time.monotonic() + 10
+    initial: dict[str | None, dict[str, Any]] = {}
+    while True:
+        stats = s.get_stats()
+        for rid in rids:
+            stream = get_outbound_rtp(stats, "video", rid)
+            if stream and stream.get("framesEncoded", 0) > 0 and stream.get("packetsSent", 0) > 0:
+                initial.setdefault(rid, stream)
+        # 最後の 1 秒は比較用の統計が更新されるまでの間隔に充てる。
+        if len(initial) == len(rids) or deadline - time.monotonic() <= 1:
+            break
+        time.sleep(1)
+
+    # 全層の初回送信を確認できたら、観測終了まで追加の問い合わせは不要。
+    time.sleep(max(0, deadline - time.monotonic()))
+    stats = s.get_stats()
+    for rid in rids:
+        label = rid or "単一映像"
+        assert rid in initial, f"{label} の初回エンコードと送信を確認できませんでした"
+        before = initial[rid]
+        after = get_outbound_rtp(stats, "video", rid)
+        assert after is not None, f"{label} の送信統計がなくなりました"
+        assert after["ssrc"] == before["ssrc"], f"{label} の送信元が切り替わりました"
+        encoded = after["framesEncoded"] - before["framesEncoded"]
+        sent = after["packetsSent"] - before["packetsSent"]
+        if encoded <= 0 or sent <= 0:
+            # カメラ入力、符号化、送信のどこまで進んだかを再試行のログにも残す。
+            # 映像ソースの統計が取得できない場合も、送信の検証結果は変えない。
+            source = next(
+                (
+                    item
+                    for item in stats
+                    if item.get("type") == "media-source" and item.get("kind") == "video"
+                ),
+                {},
+            )
+            pytest.fail(
+                f"{label} の映像が停滞しました: 入力 fps {source.get('framesPerSecond', '不明')}、"
+                f"符号化フレーム数 {before['framesEncoded']} → {after['framesEncoded']}、"
+                f"送信パケット数 {before['packetsSent']} → {after['packetsSent']}"
+            )
+    return stats
 
 
 def test_connection_stats(sora_settings, free_port):
@@ -46,9 +96,7 @@ def test_connection_stats(sora_settings, free_port):
         use_libcamera=True,
         initial_wait=10,
     ) as s:
-        time.sleep(10)
-
-        stats = s.get_stats()
+        stats = _check_video_progress(s, (None,))
         assert stats is not None
         assert isinstance(stats, list)
         assert len(stats) > 0
@@ -115,12 +163,7 @@ def test_simulcast(sora_settings, free_port):
         use_libcamera=True,
         initial_wait=10,
     ) as s:
-        # 入力バッファが枯渇すると初期の数フレームだけが送られ、累計値は正のまま残る。
-        # 同じ接続で待機前後の r2 の統計を比較し、エンコードと送信の継続を確認する。
-        initial_r2 = get_simulcast_outbound_rtp(s.get_stats(), "video").get("r2", {})
-        time.sleep(10)
-
-        stats = s.get_stats()
+        stats = _check_video_progress(s, ("r0", "r1", "r2"))
         assert stats is not None
         assert isinstance(stats, list)
         assert len(stats) > 0
@@ -151,9 +194,7 @@ def test_simulcast(sora_settings, free_port):
 
         # r0 (低解像度) の検証
         assert outbound_rtp_r0["rid"] == "r0"
-        assert outbound_rtp_r0["packetsSent"] > 0
         assert outbound_rtp_r0["bytesSent"] > 0
-        assert outbound_rtp_r0["framesEncoded"] > 0
 
         # encoder implementation を確認
         assert "encoderImplementation" in outbound_rtp_r0
@@ -165,9 +206,7 @@ def test_simulcast(sora_settings, free_port):
 
         # r1 (中解像度) の検証
         assert outbound_rtp_r1["rid"] == "r1"
-        assert outbound_rtp_r1["packetsSent"] > 0
         assert outbound_rtp_r1["bytesSent"] > 0
-        assert outbound_rtp_r1["framesEncoded"] > 0
 
         assert "encoderImplementation" in outbound_rtp_r1
         assert "SimulcastEncoderAdapter" in outbound_rtp_r1["encoderImplementation"]
@@ -178,9 +217,7 @@ def test_simulcast(sora_settings, free_port):
 
         # r2 (高解像度) の検証
         assert outbound_rtp_r2["rid"] == "r2"
-        assert outbound_rtp_r2["packetsSent"] > initial_r2.get("packetsSent", 0)
         assert outbound_rtp_r2["bytesSent"] > 0
-        assert outbound_rtp_r2["framesEncoded"] > initial_r2.get("framesEncoded", 0)
 
         # encoder implementation を確認
         assert "encoderImplementation" in outbound_rtp_r2
