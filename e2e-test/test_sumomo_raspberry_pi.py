@@ -44,6 +44,8 @@ def test_connection_stats(sora_settings, free_port):
         h264_encoder="raspi_v4l2m2m",
         fake_capture_device=False,
         use_libcamera=True,
+        # ランナーが停止したときの状態を CI のログに残す
+        log_level="info",
         initial_wait=10,
     ) as s:
         time.sleep(10)
@@ -113,6 +115,8 @@ def test_simulcast(sora_settings, free_port):
         video_bit_rate=3000,  # ビットレート 3000
         fake_capture_device=False,
         use_libcamera=True,
+        # ランナーが停止したときの状態を CI のログに残す
+        log_level="info",
         initial_wait=10,
     ) as s:
         time.sleep(10)

@@ -118,6 +118,13 @@ class V4L2Runner {
 
   ConcurrentQueue<int> output_buffers_available_;
   ConcurrentQueue<Registration> on_completes_;
+  // 入力と CAPTURE の対応が崩れたときの調査用の統計。
+  // Enqueue はアプリケーションスレッド、それ以外はポーリングスレッドから更新するため
+  // atomic で保持する。
+  std::atomic<int> enqueued_count_{0};
+  std::atomic<int> reaped_output_count_{0};
+  std::atomic<int> capture_count_{0};
+  std::atomic<int> discarded_count_{0};
   std::atomic<bool> abort_poll_;
   webrtc::PlatformThread thread_;
 };
