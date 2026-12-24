@@ -84,6 +84,10 @@ int V4L2Runner::Enqueue(v4l2_buffer* v4l2_buf, OnCompleteCallback on_complete) {
       registrations_.pop_front();
     }
   }
+  enqueued_count_++;
+  RTC_LOG(LS_INFO) << "[POLL][" << name_
+                   << "] Enqueue: index=" << v4l2_buf->index
+                   << " timestamp_us=" << timestamp_us;
   return WEBRTC_VIDEO_CODEC_OK;
 }
 
@@ -91,6 +95,7 @@ V4L2Runner::OnCompleteCallback V4L2Runner::TakeCallback(int64_t timestamp_us) {
   // 登録が保持しているフレームの解放時には別のデバイスに QBUF することが
   // あるため、対象の登録だけを切り離してロックの外で破棄する。
   std::list<Registration> completed;
+  bool matched = false;
   {
     std::lock_guard<std::mutex> lock(registrations_mutex_);
     auto it = std::find_if(registrations_.begin(), registrations_.end(),
@@ -103,13 +108,25 @@ V4L2Runner::OnCompleteCallback V4L2Runner::TakeCallback(int64_t timestamp_us) {
       if (!independent_output_) {
         completed.swap(registrations_);
       }
-      return nullptr;
+    } else {
+      matched = true;
+      completed.splice(completed.end(), registrations_, registrations_.begin(),
+                       std::next(it));
     }
-    completed.splice(completed.end(), registrations_, registrations_.begin(),
-                     std::next(it));
+  }
+  if (!matched) {
+    if (!completed.empty()) {
+      discarded_count_ += static_cast<int>(completed.size());
+      RTC_LOG(LS_WARNING) << "[POLL][" << name_
+                          << "] Pairing is out of sync. Discarded "
+                          << completed.size()
+                          << " frame(s): capture timestamp_us=" << timestamp_us;
+    }
+    return nullptr;
   }
   // 入力順に結果が返るため、一致した登録より前の入力はスキップされている。
   if (completed.size() > 1) {
+    discarded_count_ += static_cast<int>(completed.size() - 1);
     RTC_LOG(LS_WARNING) << "[POLL][" << name_ << "] Discarded "
                         << (completed.size() - 1)
                         << " frame(s): capture timestamp_us=" << timestamp_us
@@ -117,6 +134,11 @@ V4L2Runner::OnCompleteCallback V4L2Runner::TakeCallback(int64_t timestamp_us) {
                         << completed.front().timestamp_us;
   }
   return std::move(completed.back().on_complete);
+}
+
+size_t V4L2Runner::PendingCount() {
+  std::lock_guard<std::mutex> lock(registrations_mutex_);
+  return registrations_.size();
 }
 
 std::optional<int> V4L2Runner::PopAvailableBufferIndex() {
@@ -151,6 +173,8 @@ void V4L2Runner::PollProcess() {
   // エンコーダーは入力を消費しても、レート制御で符号化結果を省くことがある。
   // POLLOUT は OUTPUT の返却、POLLIN は CAPTURE の到着を表す。
   const short output_event = independent_output_ ? POLLOUT : POLLIN;
+  // CAPTURE が来ないまま OUTPUT バッファを使い切った状態を検出するための時刻。
+  int64_t last_stall_log_ms = 0;
   while (true) {
     RTC_LOG(LS_VERBOSE) << "[POLL][" << name_ << "] Start poll";
     pollfd p = {fd_, POLLIN | POLLPRI, 0};
@@ -167,6 +191,22 @@ void V4L2Runner::PollProcess() {
       RTC_LOG(LS_ERROR) << "[POLL][" << name_
                         << "] unexpected error ret=" << ret;
       break;
+    }
+    if (ret == 0 && PendingCount() > 0 &&
+        output_buffers_available_.size() == 0) {
+      // 入力はデバイスに渡っているが、CAPTURE が返ってこず、OUTPUT バッファも
+      // 戻っていない状態。スキップが起きていれば、この状態が続く。
+      int64_t now_ms = webrtc::TimeMillis();
+      if (now_ms - last_stall_log_ms >= 2000) {
+        last_stall_log_ms = now_ms;
+        RTC_LOG(LS_WARNING)
+            << "[POLL][" << name_ << "] No capture: pending=" << PendingCount()
+            << " available_output=" << output_buffers_available_.size()
+            << " enqueued=" << enqueued_count_
+            << " reaped_output=" << reaped_output_count_
+            << " captures=" << capture_count_
+            << " discarded=" << discarded_count_;
+      }
     }
     if (p.revents & POLLPRI) {
       RTC_LOG(LS_VERBOSE) << "[POLL][" << name_ << "] Polled POLLPRI";
@@ -194,6 +234,10 @@ void V4L2Runner::PollProcess() {
       RTC_LOG(LS_VERBOSE) << "[POLL][" << name_ << "] DQBUF output";
       int ret = ioctl(fd_, VIDIOC_DQBUF, &v4l2_buf);
       if (ret == 0) {
+        reaped_output_count_++;
+        RTC_LOG(LS_INFO) << "[POLL][" << name_
+                         << "] Reaped output: index=" << v4l2_buf.index
+                         << " timestamp_us=" << BufferTimestampUs(&v4l2_buf);
         ReturnAvailableOutputBuffer(v4l2_buf.index);
       } else if (errno != EAGAIN) {
         RTC_LOG(LS_ERROR) << "[POLL][" << name_
@@ -224,6 +268,11 @@ void V4L2Runner::PollProcess() {
         }
 
         int64_t capture_timestamp_us = BufferTimestampUs(&v4l2_buf);
+        capture_count_++;
+        RTC_LOG(LS_INFO) << "[POLL][" << name_
+                         << "] Capture: index=" << v4l2_buf.index
+                         << " timestamp_us=" << capture_timestamp_us
+                         << " pending=" << PendingCount();
         auto on_complete = TakeCallback(capture_timestamp_us);
 
         int fd = fd_;
@@ -243,6 +292,11 @@ void V4L2Runner::PollProcess() {
       RTC_LOG(LS_VERBOSE) << "[POLL][" << name_ << "] Completed POLLIN";
     }
   }
+  RTC_LOG(LS_INFO) << "[POLL][" << name_
+                   << "] Summary: enqueued=" << enqueued_count_
+                   << " reaped_output=" << reaped_output_count_
+                   << " captures=" << capture_count_
+                   << " discarded=" << discarded_count_;
 }
 
 }  // namespace sora

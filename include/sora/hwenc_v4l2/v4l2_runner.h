@@ -113,6 +113,9 @@ class V4L2Runner {
   // 入力順に届く結果に対応する登録を取り出す。
   OnCompleteCallback TakeCallback(int64_t timestamp_us);
 
+  // 登録済みのフレーム数を返す。調査用のログから参照する。
+  size_t PendingCount();
+
   // デバイスが出力した capture バッファをデバイスに戻す
   //
   // on_complete に渡す on_next と、対応する登録が無かった場合の再エンキューで使う
@@ -132,6 +135,13 @@ class V4L2Runner {
   std::optional<IndependentOutput> independent_output_;
   std::mutex registrations_mutex_;
   std::list<Registration> registrations_;
+  // 入力と CAPTURE の対応が崩れたときの調査用の統計。
+  // Enqueue はアプリケーションスレッド、それ以外はポーリングスレッドから更新するため
+  // atomic で保持する。
+  std::atomic<int> enqueued_count_{0};
+  std::atomic<int> reaped_output_count_{0};
+  std::atomic<int> capture_count_{0};
+  std::atomic<int> discarded_count_{0};
   std::atomic<bool> abort_poll_;
   webrtc::PlatformThread thread_;
 };
