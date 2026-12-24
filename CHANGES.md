@@ -118,6 +118,9 @@
 
 ### misc
 
+- [FIX] BaseRenderer テストのレンダラー起動の競合で描画前の待機が成功してしまう問題を修正する
+  - テスト用レンダラーを描画スレッドなしで生成できるようにし、描画前の待機が失敗することを確認してから描画を開始する
+  - @voluntas
 - [UPDATE] Examples の Boost のバージョンを 1.93.0 に上げる
   - @voluntas
 - [UPDATE] Examples の cmake のバージョンを 4.5.1 に上げる
