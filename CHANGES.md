@@ -118,6 +118,9 @@
 
 ### misc
 
+- [FIX] ハードウェア E2E テストが frameWidth の出現を待たずに失敗するのを修正する
+  - サイマルキャストの各層の `frameWidth` / `frameHeight` が統計に揃うまで待ってから確認する
+  - @voluntas
 - [UPDATE] Examples の Boost のバージョンを 1.93.0 に上げる
   - @voluntas
 - [UPDATE] Examples の cmake のバージョンを 4.5.1 に上げる
