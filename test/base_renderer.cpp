@@ -127,8 +127,13 @@ bool AllRectsInsideWindow(const std::vector<ActualRect>& actual,
 // Render() で描画結果 (SinkInfo とキャンバスのピクセル) を収集するテスト用レンダラー
 class TestRenderer : public sora::BaseRenderer {
  public:
-  TestRenderer(int width, int height) : sora::BaseRenderer(width, height, 30) {
-    Start();
+  // start が true の場合は描画スレッドを起動した状態で生成する
+  // false の場合は Start() を呼ぶまで Render() が実行されない
+  TestRenderer(int width, int height, bool start = true)
+      : sora::BaseRenderer(width, height, 30) {
+    if (start) {
+      Start();
+    }
   }
   ~TestRenderer() override { Stop(); }
 
@@ -542,11 +547,10 @@ TEST_CASE("BaseRenderer が極小ウィンドウで 0 寸法の枠になって�
 TEST_CASE(
     "BaseRenderer のテスト用レンダラーが描画前に空の矩形の待機を成功させない",
     "[base_renderer]") {
-  // 描画スレッドを起動しないレンダラーを作る
-  // CanvasWidth() が 0 で SinkInfo も空のため、修正前の待機条件
-  // (空の矩形だけを要求する) では即座に成功してしまっていた状態と同じになる
-  TestRenderer renderer(1, 1);
-  renderer.Stop();
+  // 描画スレッドを起動せずに生成する
+  // 描画前は CanvasWidth() が 0 で SinkInfo も空のため、待機条件が
+  // 描画済みかどうかを見ていないと空の矩形だけで成功してしまう
+  TestRenderer renderer(1, 1, false);
   bool observed = renderer.WaitUntil(
       [](const std::vector<ActualRect>& actual) { return actual.empty(); });
   REQUIRE(!observed);
